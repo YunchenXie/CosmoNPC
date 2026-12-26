@@ -1061,16 +1061,15 @@ def calculate_bk_sugi_box(
 
     # k3 bin statistics used by S3 shot-noise analytical integration.
     k_center = 0.5 * (k_edge[1:] + k_edge[:-1])
-    k3_min, k3_max = 2 * k_min, 2 * k_max
-    k3_edge = np.linspace(k3_min, k3_max, k_bins * 2 + 1)[:-1]
-    k3_center = 0.5 * (k3_edge[1:] + k3_edge[:-1])
-    k3_bins = len(k3_center)
+    k3_edge, k3_center, k3_bins = get_k3_grid(k_min, k_max, k_bins)
 
     sub_count_k3, sub_knorm_sum_k3 = get_kbin_count(k3_bins, k3_edge, knorm)
     k_num_k3 = comm.reduce(sub_count_k3, op=MPI.SUM, root=0)
     total_knorm_sum_k3 = comm.reduce(sub_knorm_sum_k3, op=MPI.SUM, root=0)
     if rank == 0:
-        k3_eff = total_knorm_sum_k3 / k_num_k3
+        k3_eff = np.full(k3_bins, np.nan, dtype="float64")
+        valid_k3 = total_knorm_sum_k3 > 0
+        k3_eff[valid_k3] = total_knorm_sum_k3[valid_k3] / k_num_k3[valid_k3]
 
     """
     Now we obtain the shot-noise, we define 4 terms in EQ45 of Sugiyama 2019 as SN0, SN1, SN2, SN3
@@ -1089,7 +1088,15 @@ def calculate_bk_sugi_box(
         # exploit this in full mode, where the k_bins^2 workload is large enough
         # to benefit from distributing bin pairs over MPI ranks.
         total_sum = comm.bcast(total_sum if rank == 0 else None, root=0)
-        weighted_k_num = comm.bcast(k_num_k3 / k3_center if rank == 0 else None, root=0)
+        if rank == 0:
+            weighted_k_num_root = np.zeros(k3_bins, dtype="float64")
+            valid_k3_mask = k_num_k3 > 0
+            weighted_k_num_root[valid_k3_mask] = (
+                k_num_k3[valid_k3_mask] / k3_center[valid_k3_mask]
+            )
+        else:
+            weighted_k_num_root = None
+        weighted_k_num = comm.bcast(weighted_k_num_root, root=0)
         k3_eff_local = comm.bcast(k3_eff if rank == 0 else None, root=0)
         size = comm.Get_size()
         if data_vector_mode == "diagonal":
@@ -1109,6 +1116,9 @@ def calculate_bk_sugi_box(
                             k3_bins,
                             k3_eff_local,
                         )
+                        valid_k3_bins = get_valid_k3_bins_eff(
+                            k_eff_local[i], k_eff_local[i], k3_eff_local
+                        )
                     else:
                         q_ells = get_q_ells(
                             i,
@@ -1122,8 +1132,15 @@ def calculate_bk_sugi_box(
                             L,
                             k3_bins,
                         )
+                        valid_k3_bins = get_valid_k3_bins(
+                            k_center[i],
+                            k_center[i],
+                            k_min,
+                            k_max,
+                            k_bins,
+                        )
                     numer = np.sum(q_ells * total_sum / k3_center)
-                    denom = np.sum(weighted_k_num[: 2 * i + 1])
+                    denom = np.sum(weighted_k_num * valid_k3_bins)
                     if denom > 0:
                         s3_local[i] = numer / denom
                 s3_local *= H_ells * N_ells
@@ -1144,6 +1161,9 @@ def calculate_bk_sugi_box(
                         k3_bins,
                         k3_eff_local,
                     )
+                    valid_k3_bins = get_valid_k3_bins_eff(
+                        k_eff_local[i], k_eff_local[j], k3_eff_local
+                    )
                 else:
                     q_ells = get_q_ells(
                         i,
@@ -1157,13 +1177,13 @@ def calculate_bk_sugi_box(
                         L,
                         k3_bins,
                     )
-                valid_k3_bins = get_valid_k3_bins(
-                    k_center[i],
-                    k_center[j],
-                    k_min,
-                    k_max,
-                    k_bins,
-                )
+                    valid_k3_bins = get_valid_k3_bins(
+                        k_center[i],
+                        k_center[j],
+                        k_min,
+                        k_max,
+                        k_bins,
+                    )
                 numer = np.sum(q_ells * total_sum / k3_center)
                 denom = np.sum(weighted_k_num * valid_k3_bins)
                 if denom > 0:
@@ -1433,28 +1453,32 @@ def calculate_bk_sugi_box(
                     f"Rank {rank}: Multiplying by spherical harmonic Y_{L}^{0} as {y_L0.expr} for SN1 and SN2 calculation."
                 )
 
-        # Perform radial binning
+        # Perform radial binning:
+        # - k_edge for SN1 / SN2 (always aligned with external k1, k2 bins even when k_min > 0)
+        # - k3_edge for SN3 analytical integration (always starting at k3 = 0)
+        sub_sum_k = radial_binning(P_field, k_bins, k_edge, knorm)
+        total_sum_k = comm.reduce(sub_sum_k, op=MPI.SUM, root=0)
         sub_sum = radial_binning(P_field, k3_bins, k3_edge, knorm)
         total_sum = comm.reduce(sub_sum, op=MPI.SUM, root=0)
 
         if rank == 0:
             SN1, SN2 = 0.0, 0.0
+            valid_k_mask = k_num > 0
+            sn_k_vec = np.zeros(k_bins, dtype="complex128")
+            sn_k_vec[valid_k_mask] = total_sum_k[valid_k_mask] / k_num[valid_k_mask]
             if ell_1 == L and ell_2 == 0:
                 if correlation_mode == "auto":
-                    SN1 = (total_sum / k_num_k3)[: len(k_center)]
-                    SN1 *= 2 * L + 1
+                    SN1 = (2 * L + 1) * sn_k_vec.copy()
                     if ell_1 == 0:
                         SN2 = SN1.copy()
                 elif correlation_mode == "cross" and tracer_type == "abb":
-                    SN1 = (total_sum / k_num_k3)[: len(k_center)]
-                    SN1 *= 2 * L + 1
+                    SN1 = (2 * L + 1) * sn_k_vec.copy()
             if (
                 correlation_mode == "cross"
                 and tracer_type == "aba"
                 and [ell_1, ell_2, L] == [0, 0, 0]
             ):
-                SN2 = (total_sum / k_num_k3)[: len(k_center)]
-                SN2 *= 2 * L + 1
+                SN2 = (2 * L + 1) * sn_k_vec.copy()
 
             # Convert the 1d vector to (k1,k2) plane, note that SN1 is only related to k1, SN2 is only related to k2,
             if data_vector_mode == "full":
@@ -2208,15 +2232,14 @@ def calculate_bk_sugi_survey(
     )
 
     k_center = 0.5 * (k_edge[1:] + k_edge[:-1])
-    k3_min, k3_max = 2 * k_min, 2 * k_max
-    k3_edge = np.linspace(k3_min, k3_max, k_bins * 2 + 1)[:-1]
-    k3_center = 0.5 * (k3_edge[1:] + k3_edge[:-1])
-    k3_bins = len(k3_center)
+    k3_edge, k3_center, k3_bins = get_k3_grid(k_min, k_max, k_bins)
     sub_count_k3, sub_knorm_sum_k3 = get_kbin_count(k3_bins, k3_edge, knorm)
     k_num_k3 = comm.reduce(sub_count_k3, op=MPI.SUM, root=0)
     total_knorm_sum_k3 = comm.reduce(sub_knorm_sum_k3, op=MPI.SUM, root=0)
     if rank == 0:
-        k3_eff = total_knorm_sum_k3 / k_num_k3
+        k3_eff = np.full(k3_bins, np.nan, dtype="float64")
+        valid_k3 = total_knorm_sum_k3 > 0
+        k3_eff[valid_k3] = total_knorm_sum_k3[valid_k3] / k_num_k3[valid_k3]
     else:
         k3_eff = None
     k_num_k3 = comm.bcast(k_num_k3 if rank == 0 else None, root=0)
@@ -2463,8 +2486,11 @@ def calculate_bk_sugi_survey(
                         k3_bins,
                         k3_eff_local,
                     )
+                    valid_bins = get_valid_k3_bins_eff(
+                        k_eff_local[i], k_eff_local[i], k3_eff_local
+                    )
                     numer = np.sum(q_ells * Q_like / k3_center)
-                    denom = np.sum(weighted_k_num[: 2 * i + 1])
+                    denom = np.sum(weighted_k_num * valid_bins)
                     if denom > 0:
                         S3_local[i] = numer / denom
                 S3_local *= H_ells * N_ells
@@ -2486,12 +2512,8 @@ def calculate_bk_sugi_survey(
                     k3_bins,
                     k3_eff_local,
                 )
-                valid_bins = get_valid_k3_bins(
-                    k_center[i],
-                    k_center[j],
-                    k_min,
-                    k_max,
-                    k_bins,
+                valid_bins = get_valid_k3_bins_eff(
+                    k_eff_local[i], k_eff_local[j], k3_eff_local
                 )
                 numer = np.sum(q_ells * Q_like / k3_center)
                 denom = np.sum(weighted_k_num * valid_bins)

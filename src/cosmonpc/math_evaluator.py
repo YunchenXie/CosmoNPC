@@ -355,6 +355,22 @@ def get_magnetic_configs_survey(ell_1, ell_2, L):
     return magnetic_configs, three_j_values
 
 
+def get_k3_grid(k_min, k_max, k_bins):
+    """
+    Build the third-leg k3 bin grid covering [0, 2*k_max] with width dk.
+
+    For external bins k1, k2 in [k_min, k_max], triangle closure
+    |k1 - k2| <= k3 <= k1 + k2 allows k3 down to 0 whenever k1 == k2,
+    regardless of k_min. Cover 2*k_max because effective external wavenumbers
+    can exceed their bin centers. The triangle mask selects the contributing bins.
+    """
+    dk = (k_max - k_min) / k_bins
+    n_k3_bins = max(1, int(np.ceil(2.0 * k_max / dk - 1e-12)))
+    k3_edge = np.linspace(0.0, n_k3_bins * dk, n_k3_bins + 1)
+    k3_center = 0.5 * (k3_edge[1:] + k3_edge[:-1])
+    return k3_edge, k3_center, n_k3_bins
+
+
 def get_legendre_coefficients(ell, k1, k2, k_min, k_max, kbin, mode="12"):
     """
     if mode == "13", mu is the cosine of the angle between k1 and k3
@@ -362,9 +378,7 @@ def get_legendre_coefficients(ell, k1, k2, k_min, k_max, kbin, mode="12"):
     """
     from sympy import legendre_poly
 
-    k3_min, k3_max = 2 * k_min, 2 * k_max
-    k3_edge = np.linspace(k3_min, k3_max, kbin * 2 + 1)[:-1]
-    k3_center = 0.5 * (k3_edge[1:] + k3_edge[:-1])
+    _, k3_center, _ = get_k3_grid(k_min, k_max, kbin)
 
     res_legendre = np.zeros(len(k3_center))
 
@@ -394,9 +408,7 @@ def get_associated_legendre_coefficients(ell, m, k1, k2, k_min, k_max, kbin, mod
     """
     from sympy import assoc_legendre
 
-    k3_min, k3_max = 2 * k_min, 2 * k_max
-    k3_edge = np.linspace(k3_min, k3_max, kbin * 2 + 1)[:-1]
-    k3_center = 0.5 * (k3_edge[1:] + k3_edge[:-1])
+    _, k3_center, _ = get_k3_grid(k_min, k_max, kbin)
 
     res_assoc_legendre = np.zeros(len(k3_center))
     assert mode in ["23", "13"], "mode must be either '23' or '13'"
@@ -407,6 +419,7 @@ def get_associated_legendre_coefficients(ell, m, k1, k2, k_min, k_max, kbin, mod
                 mu = (k3_center[i] ** 2 + k1**2 - k2**2) / (2 * k1 * k3_center[i])
             elif mode == "23":
                 mu = (k3_center[i] ** 2 + k2**2 - k1**2) / (2 * k2 * k3_center[i])
+            mu = min(1.0, max(-1.0, mu))
             res_assoc_legendre[i] = assoc_legendre(ell, m, mu).evalf()
 
     res_assoc_legendre *= (-1) ** (
@@ -437,6 +450,7 @@ def get_associated_legendre_coefficients_eff(ell, m, k1, k2, k3_eff, mode="13"):
                 mu = (k3_val**2 + k1**2 - k2**2) / (2 * k1 * k3_val)
             elif mode == "23":
                 mu = (k3_val**2 + k2**2 - k1**2) / (2 * k2 * k3_val)
+            mu = min(1.0, max(-1.0, mu))
             res_assoc_legendre[i] = assoc_legendre(ell, m, mu).evalf()
 
     res_assoc_legendre *= (-1) ** (ell + m)
@@ -444,10 +458,12 @@ def get_associated_legendre_coefficients_eff(ell, m, k1, k2, k3_eff, mode="13"):
 
 
 def get_valid_k3_bins(k1, k2, k_min, k_max, kbin):
-    k3_min, k3_max = 2 * k_min, 2 * k_max
-    k3_edge = np.linspace(k3_min, k3_max, kbin * 2 + 1)[:-1]
-    k3_center = 0.5 * (k3_edge[1:] + k3_edge[:-1])
+    _, k3_center, _ = get_k3_grid(k_min, k_max, kbin)
     return np.logical_and(k3_center >= abs(k1 - k2), k3_center <= (k1 + k2))
+
+
+def get_valid_k3_bins_eff(k1_eff, k2_eff, k3_eff):
+    return np.logical_and(k3_eff >= abs(k1_eff - k2_eff), k3_eff <= (k1_eff + k2_eff))
 
 def get_kbin_count(k_bins, k_edge, knorm):
     """
