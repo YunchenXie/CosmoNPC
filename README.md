@@ -1,6 +1,6 @@
-![cnpc](./resources/cnpc.jpg)
+![CosmoNPC](resources/banner.png)
 
-# CosmoNPC
+# <img src="resources/logo.png" alt="" width="40" align="absmiddle"> CosmoNPC
 
 CosmoNPC is a Python/MPI code for mesh-based measurements of large-scale structure statistics in box-like and survey-like geometries.
 
@@ -25,7 +25,7 @@ Current focus:
   - survey-like
   - auto (`aaa`) and cross (`aab`, `aba`, `abb`, `abc`)
   - `data_vector_mode` = `diagonal` or `full`
-  - `shotnoise_mode` = `ana`, `fft`, or `both`
+  - `shotnoise_mode` = `ana`, `fsr`, `sugi` or `fft`
 
 `bk_sco` is not part of the stable workflow yet.
 
@@ -38,6 +38,8 @@ Main modules:
 - `mesh_generator.py`
 - `math_evaluator.py`
 - `clustering_estimator.py`
+- [`s3_fsr.py`](src/cosmonpc/s3_fsr.py)
+- [`s3_sugiyama.py`](src/cosmonpc/s3_sugiyama.py)
 - `param_helper.py`
 
 Representative configs:
@@ -105,11 +107,38 @@ mpirun -n 4 python example.py
 - `poles`: power-spectrum multipoles
 - `angu_config`: bispectrum angular configuration `[ell_1, ell_2, L]`
 - `data_vector_mode`: `diagonal` or `full` for `bk_sugi`
-- `shotnoise_mode`: `ana`, `fft`, or `both`
+- `shotnoise_mode` selects `ana`, `fsr`, `sugi` or `fft` for `bk_sugi`. To compare the methods, run each separately in a different output directory and compare `SN_terms["SN3"]`.
 - `normalization_scheme`: normalization mode
 - `alpha_scheme`: survey alpha convention
 - `high_order_mode`: `default`, `fast`, or `compare` for survey `pk` high-order multipoles
 - `output_dir`: output directory
+
+### Choosing the SN3 estimator
+
+Set `shotnoise_mode` for `bk_sugi` in box or survey geometry. All four choices
+work with diagonal and full bin pairs.
+
+- `ana` uses the analytical approximation with third-leg bins.
+- `fft` directly contracts shell-filtered fields.
+- `sugi` uses the pointwise Sugiyama estimator for every allowed multipole
+  ($\ell_1\geq\ell_2$, even $L$, even total degree and the triangle rule).
+  It evaluates spherical Bessel functions at minimum-image separations using
+  the effective wavenumber of each nonempty bin, which must be positive.
+  Survey measurements project $M=0,\ldots,L$ and recover negative orders by
+  conjugation. Boxes use $M=0$ along the fixed line of sight.
+- `fsr` (finite-shell response) integrates over the two external shells for
+  $000$, $202$ and $220$ using the actual Fourier radii of the third leg,
+  including zero. For other valid multipoles with nonzero SN3 contributions
+  (`aaa` or `aab`), rank zero warns and all ranks use `ana`.
+
+Bin order matters for $\ell_1\ne\ell_2$. The saved `shotnoise_mode` records
+the request and `shotnoise_mode_used` records the method used for SN3.
+For `aba`, `abb` and `abc`, SN3 is zero and `shotnoise_mode_used` is `None`.
+
+For the finite-shell integrals and their numerical limits, see the
+[FSR technical note](docs/fsr.md) or [中文版](docs/fsr-zh.md).
+The [validation guide](tests/validation/README.md) describes the MPI regression
+suite, its input catalogs and how to interpret differences from the reference.
 
 ## Input Formats
 
