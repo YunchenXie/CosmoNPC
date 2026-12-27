@@ -1,0 +1,1132 @@
+{
+  "commit": "d92d3816dc82cdda63038e52727992c5d72e124b",
+  "source": {
+    "src/cosmonpc/__init__.py": "758f89d3c96e29698109dc75d46eedde8a8644d784eea84188cc7d1a3a44c5d8",
+    "src/cosmonpc/catalog_processor.py": "3e454ee2617459474ec83928a7a98e1e618e1f9fe826e5df0df286691a777c24",
+    "src/cosmonpc/clustering_estimator.py": "8adab31a202f6c57e6ff63ad9f7bf6400ba36178cee42e7fc98d9c281e9d9baa",
+    "src/cosmonpc/config/bk_sugi_box.py": "59856d6b4ab5a37efeb6024745afec22ef5df43e78d79c5a4e621645d2303c6e",
+    "src/cosmonpc/config/bk_sugi_survey.py": "913807e2f5b4a620bcedfbc9b3ee06db49de563abc5185bfd522f7ce1e48e469",
+    "src/cosmonpc/config/pk_box.py": "ad8400297d98608d838b5555f5e62e546d131139e6ee5a59d56df1be97dbb452",
+    "src/cosmonpc/config/pk_survey.py": "690908e642f4dbdc9526d7c89e6a32cb7306184248ecf6ccd23d80118ff2b311",
+    "src/cosmonpc/math_evaluator.py": "3913a256db9275c7326cd30597d2ed11cfc715f2c60884e4e64eb9bae7766de9",
+    "src/cosmonpc/mesh_generator.py": "2305997854c7e3cc124786195cad82ed692cf44c5941a36dc91824239f0513d6",
+    "src/cosmonpc/param_helper.py": "d4aa090df3ed328eb11b9f7e986685d44d1224efcecca535e0213edf769c56ec",
+    "src/cosmonpc/s3_fsr.py": "e38219d8927aa1458bc32815ee82953b300b13d842488d5bc74891777dba7929",
+    "src/cosmonpc/s3_sugiyama.py": "7705d5918978240c7b242004a5968a525782c0318c17ff332b048dc4b9cc88f0",
+    "src/cosmonpc/task_executor.py": "1b5797de6abab3d3630419631220401bc98c72db0c07431b38544430efd547a3"
+  },
+  "timestamp": "2026-12-27T12:49:18.640218+00:00",
+  "ranks": 4,
+  "python": "3.12.2 | packaged by conda-forge | (main, Feb 16 2024, 20:54:21) [Clang 16.0.6 ]",
+  "mpi": "Open MPI v5.0.7, package: Open MPI brew@Sequoia-arm64.local Distribution, ident: 5.0.7, repo rev: v5.0.7, Feb 14, 2025\u0000",
+  "packages": {
+    "numpy": "2.2.4",
+    "scipy": "1.16.3",
+    "sympy": "1.14.0",
+    "mpi4py": "4.1.1",
+    "pmesh": "0.1.59",
+    "fitsio": "1.3.0",
+    "h5py": "3.15.1"
+  },
+  "inputs": {
+    "molino.z0.0.fiducial.nbody1.hod0.hdf5": "893d41c4b76239789ba4c5be7eff142d7f255e0dbbe0909e0252fa79a529cf01",
+    "galaxy_DR12v5_LOWZ_South.fits": "cbf307d04612981fa43b4069603c209e9935d0c6c9bf32a73bac66a2946b53c5",
+    "random0_DR12v5_LOWZ_South.fits": "8b861d574a54db775bd4a284bf4e2a43f834ef3bd0096b701f967a45e75c5ee1"
+  },
+  "cases": {
+    "P01": {
+      "statistic": "pk",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": true,
+      "normalization_scheme": "particle",
+      "k_min": 0.0,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "poles": [
+        0,
+        2,
+        4
+      ]
+    },
+    "P02": {
+      "statistic": "pk",
+      "geometry": "box-like",
+      "correlation_mode": "cross",
+      "catalogs": {
+        "data_a": "prepared/boxa.h5",
+        "randoms_a": null,
+        "data_b": "prepared/boxb.h5",
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "poles": [
+        0,
+        2,
+        4
+      ]
+    },
+    "P03": {
+      "statistic": "pk",
+      "geometry": "survey-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "input/galaxy_DR12v5_LOWZ_South.fits",
+        "randoms_a": "input/random0_DR12v5_LOWZ_South.fits",
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": true,
+      "normalization_scheme": "particle",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "poles": [
+        0,
+        2,
+        4
+      ]
+    },
+    "P04": {
+      "statistic": "pk",
+      "geometry": "survey-like",
+      "correlation_mode": "cross",
+      "catalogs": {
+        "data_a": "prepared/dataa.fits",
+        "randoms_a": "prepared/randa.fits",
+        "data_b": "prepared/datab.fits",
+        "randoms_b": "prepared/randb.fits",
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "poles": [
+        0,
+        2,
+        4
+      ]
+    },
+    "B01": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        0,
+        0,
+        0
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "fft",
+      "block_size": "full"
+    },
+    "B02": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        2,
+        0,
+        2
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "ana",
+      "block_size": "full"
+    },
+    "B03": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        2,
+        2,
+        0
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "fsr",
+      "block_size": "full"
+    },
+    "B04": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        1,
+        1,
+        2
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "fft",
+      "block_size": "full"
+    },
+    "B05": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "cross",
+      "catalogs": {
+        "data_a": "prepared/boxa.h5",
+        "randoms_a": null,
+        "data_b": "prepared/boxb.h5",
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        2,
+        0,
+        2
+      ],
+      "tracer_type": "aab",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "sugi",
+      "block_size": "full"
+    },
+    "B06": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "cross",
+      "catalogs": {
+        "data_a": "prepared/boxa.h5",
+        "randoms_a": null,
+        "data_b": "prepared/boxb.h5",
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        2,
+        0,
+        2
+      ],
+      "tracer_type": "abb",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "fft",
+      "block_size": "full"
+    },
+    "B07": {
+      "statistic": "bk_sugi",
+      "geometry": "survey-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "input/galaxy_DR12v5_LOWZ_South.fits",
+        "randoms_a": "input/random0_DR12v5_LOWZ_South.fits",
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "angu_config": [
+        0,
+        0,
+        0
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "ana",
+      "block_size": "full"
+    },
+    "B08": {
+      "statistic": "bk_sugi",
+      "geometry": "survey-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "input/galaxy_DR12v5_LOWZ_South.fits",
+        "randoms_a": "input/random0_DR12v5_LOWZ_South.fits",
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "angu_config": [
+        2,
+        0,
+        2
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "fft",
+      "block_size": "full"
+    },
+    "B09": {
+      "statistic": "bk_sugi",
+      "geometry": "survey-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "input/galaxy_DR12v5_LOWZ_South.fits",
+        "randoms_a": "input/random0_DR12v5_LOWZ_South.fits",
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "angu_config": [
+        2,
+        2,
+        0
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "sugi",
+      "block_size": "full"
+    },
+    "B10": {
+      "statistic": "bk_sugi",
+      "geometry": "survey-like",
+      "correlation_mode": "cross",
+      "catalogs": {
+        "data_a": "prepared/dataa.fits",
+        "randoms_a": "prepared/randa.fits",
+        "data_b": "prepared/datab.fits",
+        "randoms_b": "prepared/randb.fits",
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mixed-mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "angu_config": [
+        2,
+        0,
+        2
+      ],
+      "tracer_type": "aab",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "fsr",
+      "block_size": "full"
+    },
+    "B11": {
+      "statistic": "bk_sugi",
+      "geometry": "survey-like",
+      "correlation_mode": "cross",
+      "catalogs": {
+        "data_a": "prepared/dataa.fits",
+        "randoms_a": "prepared/randa.fits",
+        "data_b": "prepared/datab.fits",
+        "randoms_b": "prepared/randb.fits",
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mixed-mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "angu_config": [
+        2,
+        0,
+        2
+      ],
+      "tracer_type": "abb",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "ana",
+      "block_size": "full"
+    },
+    "B12": {
+      "statistic": "bk_sugi",
+      "geometry": "survey-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "input/galaxy_DR12v5_LOWZ_South.fits",
+        "randoms_a": "input/random0_DR12v5_LOWZ_South.fits",
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1800.0,
+        1800.0,
+        1800.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.05,
+      "k_bins": 4,
+      "column_names": [
+        "RA",
+        "DEC",
+        "Z",
+        "WEIGHT_FKP",
+        "NZ",
+        "WEIGHT_SYSTOT",
+        "WEIGHT_NOZ",
+        "WEIGHT_CP"
+      ],
+      "z_range": [
+        0.15,
+        0.43
+      ],
+      "comp_weight_plan": {
+        "scheme": "boss",
+        "name_alias": null
+      },
+      "alpha_scheme": "nbodykit",
+      "cosmology": {
+        "h": 0.676,
+        "Omega0": 0.31,
+        "Omega0_b": 0.048,
+        "Omega0_cdm": 0.259115,
+        "n_s": 0.96,
+        "sigma8": 0.8288
+      },
+      "angu_config": [
+        1,
+        1,
+        2
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "diagonal",
+      "shotnoise_mode": "fft",
+      "block_size": "full"
+    },
+    "B13": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        1,
+        1,
+        2
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "fft",
+      "block_size": "full"
+    },
+    "B14": {
+      "statistic": "bk_sugi",
+      "geometry": "box-like",
+      "correlation_mode": "auto",
+      "catalogs": {
+        "data_a": "prepared/box.h5",
+        "randoms_a": null,
+        "data_b": null,
+        "randoms_b": null,
+        "data_c": null,
+        "randoms_c": null
+      },
+      "nmesh": [
+        64,
+        64,
+        64
+      ],
+      "boxsize": [
+        1000.0,
+        1000.0,
+        1000.0
+      ],
+      "sampler": "tsc",
+      "interlaced": false,
+      "normalization_scheme": "mesh",
+      "k_min": 0.01,
+      "k_max": 0.09,
+      "k_bins": 4,
+      "column_names": [
+        "X",
+        "Y",
+        "Z",
+        "VX",
+        "VY",
+        "VZ"
+      ],
+      "rsd": [
+        0,
+        0,
+        1
+      ],
+      "redshift_box": 0.0,
+      "apply_rsd": true,
+      "cosmology": {
+        "h": 0.6711,
+        "Omega0": 0.3175
+      },
+      "angu_config": [
+        1,
+        1,
+        2
+      ],
+      "tracer_type": "aaa",
+      "data_vector_mode": "full",
+      "shotnoise_mode": "fft",
+      "block_size": 2
+    }
+  },
+  "checksums": {
+    "P01": "e4ac1cbd88e27a0873e2b62ae74ef5840e8827bb840bb13e105c3ceb728daeaf",
+    "P02": "d81ec1beeb7a74678687f98aba8a68a1d88761e07cb2b486789756fdf2b26c3a",
+    "P03": "cab8dbf68a4e84c507ef9231c61c7d22cf518dc7f7a01d38c10a5859451ac6ce",
+    "P04": "96a05901a76b8914cbb041a229ba34be118e1b24175e91a2eb6e204a70550664",
+    "B01": "7cf0e95c3d581935b65c0429a36d9bb5e70c33ba1ab4940f2425c2196b320268",
+    "B02": "1ebbba593c9b4d66bdb34726e3f95a53b66012fd0a3ea8955d9dcb0c29d5e360",
+    "B03": "e2426a6725afd20222639c51b9169525447448072db690b960a3c1ebcd2788fe",
+    "B04": "7dfae3abb87e9e27b01a93a48331cbbff5d519cc00080ab5bdd36371ec2288b2",
+    "B05": "750578115b33052166bc8fe0dbd6e722b6d3e42ea4d70ea9bd0d7cf0ff8459d0",
+    "B06": "e3cdefa3e559137f56fef17134174211f4b183f6cfa2b504d7871b90e101b46b",
+    "B07": "ec8822c979c5d8fdedf3c9a952f5bf8d5e49d255c14810c201235cb5e45b6f03",
+    "B08": "8e6d9e61f5b4570fffee029614a5d9c347f5e5ecc5235a5f6dc4ed4eca34c45d",
+    "B09": "4107ac963cebd03a2a5012da070eaffb91f3da80d647dc548f77c979fa2da289",
+    "B10": "715c4e86d9c5fdac4575afa2227da3a7d803f4e3af19e28ec501eaac70ef9203",
+    "B11": "ae75f29a5c723dc1e77ff8bcf9ca17055caf6bb11da2110c307208ba23a7139a",
+    "B12": "08a1b9ada860ea53b196eb2d0579f299469e895140038f1f156532d026e9fc55",
+    "B13": "8ac8b55c3b8d6e3c71a7420ff9dcdae33222e4ad054346831ad7fbb4047b08cd",
+    "B14": "148ef413eb8d98d9ba6dd7a21407742254814defd56cba251845f07b423034ff"
+  }
+}
