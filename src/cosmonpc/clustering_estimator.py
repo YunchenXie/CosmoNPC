@@ -4,7 +4,9 @@ from mpi4py import MPI
 import logging
 from sympy.physics.wigner import wigner_3j
 from .math_evaluator import *
-from .param_helper import validate_tracer, validate_poles, validate_sugi_poles
+from .s3_fsr import calculate_s3_fsr
+from .s3_sugiyama import contract_sugiyama_pointwise
+from .param_helper import resolve_shotnoise_mode, validate_tracer, validate_poles, validate_sugi_poles
 import gc
 
 
@@ -752,7 +754,10 @@ def calculate_bk_sugi_box(
     rank = comm.Get_rank()
     # Extract mesh attributes
     data_vector_mode = stat_attrs.get("data_vector_mode", "diagonal")
-    shotnoise_mode = stat_attrs.get("shotnoise_mode", "ana")
+    shotnoise_mode = resolve_shotnoise_mode(
+        stat_attrs.get("shotnoise_mode", "ana"), stat_attrs["angu_config"],
+        stat_attrs["tracer_type"], rank=rank,
+    )
     # Internal switch for S3_ana only: use precomputed effective k values on all triangle sides.
     shotnoise_ana_all_eff = kwargs.get("shotnoise_ana_all_eff", True)
     block_size = stat_attrs.get(
@@ -1060,16 +1065,17 @@ def calculate_bk_sugi_box(
                     total_res += 2 * np.real(sub_res)
 
     # k3 bin statistics used by S3 shot-noise analytical integration.
-    k_center = 0.5 * (k_edge[1:] + k_edge[:-1])
-    k3_edge, k3_center, k3_bins = get_k3_grid(k_min, k_max, k_bins)
+    if shotnoise_mode == "ana":
+        k_center = 0.5 * (k_edge[1:] + k_edge[:-1])
+        k3_edge, k3_center, k3_bins = get_k3_grid(k_min, k_max, k_bins)
 
-    sub_count_k3, sub_knorm_sum_k3 = get_kbin_count(k3_bins, k3_edge, knorm)
-    k_num_k3 = comm.reduce(sub_count_k3, op=MPI.SUM, root=0)
-    total_knorm_sum_k3 = comm.reduce(sub_knorm_sum_k3, op=MPI.SUM, root=0)
-    if rank == 0:
-        k3_eff = np.full(k3_bins, np.nan, dtype="float64")
-        valid_k3 = total_knorm_sum_k3 > 0
-        k3_eff[valid_k3] = total_knorm_sum_k3[valid_k3] / k_num_k3[valid_k3]
+        sub_count_k3, sub_knorm_sum_k3 = get_kbin_count(k3_bins, k3_edge, knorm)
+        k_num_k3 = comm.reduce(sub_count_k3, op=MPI.SUM, root=0)
+        total_knorm_sum_k3 = comm.reduce(sub_knorm_sum_k3, op=MPI.SUM, root=0)
+        if rank == 0:
+            k3_eff = np.full(k3_bins, np.nan, dtype="float64")
+            valid_k3 = total_knorm_sum_k3 > 0
+            k3_eff[valid_k3] = total_knorm_sum_k3[valid_k3] / k_num_k3[valid_k3]
 
     """
     Now we obtain the shot-noise, we define 4 terms in EQ45 of Sugiyama 2019 as SN0, SN1, SN2, SN3
@@ -1402,7 +1408,6 @@ def calculate_bk_sugi_box(
         gc.collect()
         return comm.bcast(s3_local if rank == 0 else None, root=0)
 
-    SN3_fft = None
     if tracer_type == "abc":
         SN0, SN1, SN2, SN3 = 0.0, 0.0, 0.0, 0.0
         if rank == 0:
@@ -1445,6 +1450,13 @@ def calculate_bk_sugi_box(
                 )
             P_field[:] -= S_field[:]
 
+        # The pointwise Bessel estimator projects in separation space.
+        if shotnoise_mode == "sugi" and tracer_type in ("aaa", "aab"):
+            work = cfield_a.copy()
+            work[:] = P_field
+            source_x = work.c2r()
+            del work
+
         if L != 0:  # multiply by y_L0
             y_L0 = get_Ylm(L, 0, Racah_normalized=True)
             P_field *= y_L0(kgrid[0], kgrid[1], kgrid[2])
@@ -1458,8 +1470,9 @@ def calculate_bk_sugi_box(
         # - k3_edge for SN3 analytical integration (always starting at k3 = 0)
         sub_sum_k = radial_binning(P_field, k_bins, k_edge, knorm)
         total_sum_k = comm.reduce(sub_sum_k, op=MPI.SUM, root=0)
-        sub_sum = radial_binning(P_field, k3_bins, k3_edge, knorm)
-        total_sum = comm.reduce(sub_sum, op=MPI.SUM, root=0)
+        if shotnoise_mode == "ana":
+            sub_sum = radial_binning(P_field, k3_bins, k3_edge, knorm)
+            total_sum = comm.reduce(sub_sum, op=MPI.SUM, root=0)
 
         if rank == 0:
             SN1, SN2 = 0.0, 0.0
@@ -1507,19 +1520,25 @@ def calculate_bk_sugi_box(
             if rank == 0:
                 logging.info(f"Rank {rank}: S3 shot noise calculated using analytical integration.")
             SN3 = calculate_shot_noise_s3_box_ana(total_sum)
+        elif shotnoise_mode in ("fsr", "sugi"):
+            if tracer_type in ("aba", "abb"):
+                SN3 = np.zeros((k_bins,) if data_vector_mode == "diagonal" else (k_bins, k_bins), complex)
+            elif shotnoise_mode == "sugi":
+                SN3 = contract_sugiyama_pointwise(
+                    [source_x], k_eff_local, data_vector_mode, comm,
+                    (ell_1, ell_2, L), fixed_los=True,
+                )
+                del source_x
+            else:
+                SN3 = N_ells * H_ells * calculate_s3_fsr(
+                    cfield_a, P_field, k_edge, data_vector_mode, (ell_1, ell_2, L), comm
+                )
         elif shotnoise_mode == "fft":
             if rank == 0:
                 logging.info(f"Rank {rank}: Calculating S3 shot noise using FFT-based method...")
             SN3 = calculate_shot_noise_s3_box_fft()
-        elif shotnoise_mode == "both":
-            if rank == 0:
-                logging.info(
-                    f"Rank {rank}: Calculating S3 shot noise using both analytical and FFT-based methods..."
-                )
-            SN3 = calculate_shot_noise_s3_box_ana(total_sum)
-            SN3_fft = calculate_shot_noise_s3_box_fft()
         else:
-            raise ValueError("shotnoise_mode must be either 'ana', 'fft', or 'both'.")
+            raise ValueError(f"Unknown shotnoise_mode {shotnoise_mode!r}")
 
     time_shotnoise_end = time.time()
     if rank == 0:
@@ -1567,13 +1586,12 @@ def calculate_bk_sugi_box(
             "SN2": SN2 / I_norm,
             "SN3": SN3 / I_norm,
         }
-        if shotnoise_mode == "both":
-            sn_terms["SN3_FFT"] = SN3_fft / I_norm
 
         results.update(
             {
                 "B_sugi": final_bk,
                 "SN_terms": sn_terms,
+                "shotnoise_mode_used": shotnoise_mode if tracer_type in ("aaa", "aab") else None,
                 "I_norm": I_norm,
                 "Shot_noise": total_shot_noise,
                 "Bk_raw": total_res,
@@ -1622,7 +1640,10 @@ def calculate_bk_sugi_survey(
             logging.info(f"[BK-SURVEY][{stage}] {msg}")
 
     data_vector_mode = stat_attrs.get("data_vector_mode", "diagonal")
-    shotnoise_mode = stat_attrs.get("shotnoise_mode", "ana")
+    shotnoise_mode = resolve_shotnoise_mode(
+        stat_attrs.get("shotnoise_mode", "ana"), stat_attrs["angu_config"],
+        stat_attrs["tracer_type"], rank=rank,
+    )
     # Internal switch for S3_ana only: use precomputed effective k values on all triangle sides.
     shotnoise_ana_all_eff = kwargs.get("shotnoise_ana_all_eff", True)
     block_size = stat_attrs.get(
@@ -2231,19 +2252,20 @@ def calculate_bk_sugi_survey(
         f"evaluated={evaluated_cfg_count} skipped={skipped_cfg_count} total={total_cfg_count}",
     )
 
-    k_center = 0.5 * (k_edge[1:] + k_edge[:-1])
-    k3_edge, k3_center, k3_bins = get_k3_grid(k_min, k_max, k_bins)
-    sub_count_k3, sub_knorm_sum_k3 = get_kbin_count(k3_bins, k3_edge, knorm)
-    k_num_k3 = comm.reduce(sub_count_k3, op=MPI.SUM, root=0)
-    total_knorm_sum_k3 = comm.reduce(sub_knorm_sum_k3, op=MPI.SUM, root=0)
-    if rank == 0:
-        k3_eff = np.full(k3_bins, np.nan, dtype="float64")
-        valid_k3 = total_knorm_sum_k3 > 0
-        k3_eff[valid_k3] = total_knorm_sum_k3[valid_k3] / k_num_k3[valid_k3]
-    else:
-        k3_eff = None
-    k_num_k3 = comm.bcast(k_num_k3 if rank == 0 else None, root=0)
-    k3_eff = comm.bcast(k3_eff, root=0)
+    if shotnoise_mode == "ana":
+        k_center = 0.5 * (k_edge[1:] + k_edge[:-1])
+        k3_edge, k3_center, k3_bins = get_k3_grid(k_min, k_max, k_bins)
+        sub_count_k3, sub_knorm_sum_k3 = get_kbin_count(k3_bins, k3_edge, knorm)
+        k_num_k3 = comm.reduce(sub_count_k3, op=MPI.SUM, root=0)
+        total_knorm_sum_k3 = comm.reduce(sub_knorm_sum_k3, op=MPI.SUM, root=0)
+        if rank == 0:
+            k3_eff = np.full(k3_bins, np.nan, dtype="float64")
+            valid_k3 = total_knorm_sum_k3 > 0
+            k3_eff[valid_k3] = total_knorm_sum_k3[valid_k3] / k_num_k3[valid_k3]
+        else:
+            k3_eff = None
+        k_num_k3 = comm.bcast(k_num_k3 if rank == 0 else None, root=0)
+        k3_eff = comm.bcast(k3_eff, root=0)
 
     # calculate shot-noise terms
     def calculate_shot_noise_S1_like(rfield_shot, N_field_shot, S_LM_shot=None):
@@ -2358,19 +2380,21 @@ def calculate_bk_sugi_survey(
         gc.collect()
         return S1_local
 
-    def calculate_Q_L_like(rfield_shot, N_field_shot, S_LM_shot=None):
+    def calculate_Q_L_like(rfield_shot, N_field_shot, S_LM_shot=None, fsr_mode=None):
         """
-        Compute Q_L(k3) for S3-like shot-noise term.
+        Build the projected source and return binned Q_L or unnormalized FSR SN3.
 
         Q_L is the common intermediate object for the analytical S3 branch.
         Once Q_L(k3) is known, the final S3 term is obtained by integrating it
         against the k-triangle kernel q_ell. This separation keeps the expensive
         field-building step independent from the later bin-pair bookkeeping.
         """
-        Q_like = np.zeros(k3_bins, dtype="complex128")
         if (rfield_shot is None) or (N_field_shot is None):
             _log(1, "SHOT-S3", "Q_L skipped: rfield_shot or N_field_shot is None.")
-            return Q_like
+            if fsr_mode is None:
+                return np.zeros(k3_bins, dtype="complex128")
+            shape = (k_bins,) if fsr_mode == "diagonal" else (k_bins, k_bins)
+            return np.zeros(shape, dtype="complex128")
 
         # As in S1-like, the S_LM subtraction is only meaningful in the
         # same-tracer auto case.
@@ -2427,6 +2451,12 @@ def calculate_bk_sugi_survey(
 
             del rfield_delta_lm, cfield_delta_lm, term_field
             gc.collect()
+
+        if fsr_mode is not None:
+            # M=0 has weight 1/2 above. Restore the common factor after summing.
+            return 2 * N_ells * H_ells * calculate_s3_fsr(
+                cfield_N00, accum_field, k_edge, fsr_mode, (ell_1, ell_2, L), comm
+            )
 
         sub_sum = radial_binning(accum_field, k3_bins, k3_edge, knorm)
         sub_sum = 2.0 * np.real(sub_sum)
@@ -2533,13 +2563,10 @@ def calculate_bk_sugi_survey(
         """
         Dispatch the S3 calculation to the requested implementation.
 
-        "ana" and "fft" are two implementations of the same physical S3 term:
+        - fsr: apply finite-shell responses before third-leg binning
+        - sugi: contract unprojected inverse transforms with spherical Bessel functions
         - ana: build Q_L(k3) first, then integrate against q_ell kernels
         - fft: contract the shell-filtered fields directly in configuration space
-
-        The "both" mode is handled by the caller by invoking this helper twice,
-        once per implementation, so that the two results can be compared side by
-        side without changing the rest of the estimator flow.
         """
         if tracer_type in ["aba", "abb"]:
             if mode == "full":
@@ -2548,7 +2575,9 @@ def calculate_bk_sugi_survey(
         if shotnoise_mode == "ana":
             Q_like = calculate_Q_L_like(rfield_shot, N_field_shot, S_LM_shot)
             return calculate_shot_noise_S3_like(Q_like, mode=mode)
-        if shotnoise_mode == "fft":
+        if shotnoise_mode == "fsr":
+            return calculate_Q_L_like(rfield_shot, N_field_shot, S_LM_shot, fsr_mode=mode)
+        if shotnoise_mode in ("fft", "sugi"):
             def get_s_lm_value(s_lm_arr, m_idx):
                 if s_lm_arr is None:
                     return 0.0 + 0.0j
@@ -2613,6 +2642,13 @@ def calculate_bk_sugi_survey(
                 out=Ellipsis, func=compensation[0][1], kind=compensation[0][2]
             )
             cfield_N00[:] *= boxsize.prod()
+
+            if shotnoise_mode == "sugi":
+                sources_x = [build_fft_source_field(m, S_LM_arr) for m in range(L + 1)]
+                del cfield_N00
+                return contract_sugiyama_pointwise(
+                    sources_x, k_eff_local, mode, comm, (ell_1, ell_2, L)
+                )
 
             work_cfield_1 = cfield_a.copy()
             work_cfield_2 = cfield_a.copy()
@@ -2817,7 +2853,7 @@ def calculate_bk_sugi_survey(
             del work_cfield_1, work_cfield_2
             gc.collect()
             return comm.bcast(S3_local if rank == 0 else None, root=0)
-        raise ValueError("shotnoise_mode must be either 'ana', 'fft', or 'both'.")
+        raise ValueError(f"Unknown shotnoise_mode {shotnoise_mode!r}")
 
     # Shot-noise assembly table for diagonal mode:
     # - SN0: only aaa with (ell1, ell2, L) = (0, 0, 0)
@@ -2832,7 +2868,6 @@ def calculate_bk_sugi_survey(
         SN1 = np.zeros(k_bins, dtype="complex128")
         SN2 = np.zeros(k_bins, dtype="complex128")
         SN3 = np.zeros(k_bins, dtype="complex128")
-        SN3_fft = None
 
         if tracer_type == "abc":
             _log(1, "SHOT", "tracer_type=abc -> S0=S1=S2=S3=0.")
@@ -2930,44 +2965,23 @@ def calculate_bk_sugi_survey(
                     "set_to_zero: requires tracer_type in {aaa,aba} and angu_config=(0,0,0).",
                 )
 
-            # S3 is the only shot-noise term that can be evaluated by either the
-            # analytical or FFT implementation. The tracer rules are:
+            # All SN3 estimators follow the same tracer rules:
             # - aba/abb: force to zero by construction
             # - abc: already zero because no repeated tracer exists
             # - aaa/aab: evaluate normally
             if tracer_type in ["aaa", "aab"]:
-                if shotnoise_mode == "both":
-                    if rank == 0:
-                        _log(
-                            1,
-                            "SHOT-S3",
-                            "shotnoise_mode=both: computing both 'ana' and 'fft' versions of SN3.",
-                        )   
-                    shotnoise_mode_saved = shotnoise_mode
-                    shotnoise_mode = "ana"
-                    SN3 = compute_shot_noise_S3(
-                        rfield_shot, N_field_shot, S_LM_shot, mode="diagonal"
-                    )
-                    shotnoise_mode = "fft"
-                    SN3_fft = compute_shot_noise_S3(
-                        rfield_shot, N_field_shot, S_LM_shot, mode="diagonal"
-                    )
-                    shotnoise_mode = shotnoise_mode_saved
-                else:
-                    SN3 = compute_shot_noise_S3(
-                        rfield_shot, N_field_shot, S_LM_shot, mode="diagonal"
-                    )
+                SN3 = compute_shot_noise_S3(
+                    rfield_shot, N_field_shot, S_LM_shot, mode="diagonal"
+                )
                 _log(1, "SHOT", "SN3 active.")
             else:
                 SN3 = np.zeros(k_bins, dtype="complex128")
-                SN3_fft = np.zeros(k_bins, dtype="complex128") if shotnoise_mode == "both" else None
                 _log(1, "SHOT", f"SN3 set to 0 because tracer_type={tracer_type}.")
     else:
         SN0 = 0.0 + 0.0j
         SN1 = np.zeros((k_bins, k_bins), dtype="complex128")
         SN2 = np.zeros((k_bins, k_bins), dtype="complex128")
         SN3 = np.zeros((k_bins, k_bins), dtype="complex128")
-        SN3_fft = None
 
         if tracer_type == "abc":
             _log(1, "SHOT", "full mode: tracer_type=abc -> S0=S1=S2=S3=0.")
@@ -3074,35 +3088,12 @@ def calculate_bk_sugi_survey(
             # diagonal mode; the only difference is that the output is a full
             # (k1, k2) matrix.
             if tracer_type in ["aaa", "aab"]:
-                if shotnoise_mode == "both":
-                    if rank == 0:
-                        _log(
-                            1,
-                            "SHOT-S3",
-                            "full mode shotnoise_mode=both: computing both 'ana' and 'fft' versions of SN3.",
-                        )
-                    shotnoise_mode_saved = shotnoise_mode
-                    shotnoise_mode = "ana"
-                    SN3 = compute_shot_noise_S3(
-                        rfield_shot, N_field_shot, S_LM_shot, mode="full"
-                    )
-                    shotnoise_mode = "fft"
-                    SN3_fft = compute_shot_noise_S3(
-                        rfield_shot, N_field_shot, S_LM_shot, mode="full"
-                    )
-                    shotnoise_mode = shotnoise_mode_saved
-                else:
-                    SN3 = compute_shot_noise_S3(
-                        rfield_shot, N_field_shot, S_LM_shot, mode="full"
-                    )
+                SN3 = compute_shot_noise_S3(
+                    rfield_shot, N_field_shot, S_LM_shot, mode="full"
+                )
                 _log(1, "SHOT", "full mode SN3 active.")
             else:
                 SN3 = np.zeros((k_bins, k_bins), dtype="complex128")
-                SN3_fft = (
-                    np.zeros((k_bins, k_bins), dtype="complex128")
-                    if shotnoise_mode == "both"
-                    else None
-                )
                 _log(
                     1,
                     "SHOT",
@@ -3118,10 +3109,6 @@ def calculate_bk_sugi_survey(
         # 1) normalize the signal-only bispectrum estimate
         # 2) normalize each shot-noise term by the same I_norm
         # 3) subtract the combined shot-noise contribution from the raw signal
-        #
-        # When shotnoise_mode == "both", SN3 stores the analytical branch and
-        # SN3_FFT is exported as an auxiliary comparison product; the estimator
-        # still subtracts the analytical SN3 from the signal by default.
         total_res *= N_ells * H_ells / I_norm
         if data_vector_mode == "full":
             total_res *= 1.0 / np.outer(k_num, k_num)
@@ -3139,14 +3126,13 @@ def calculate_bk_sugi_survey(
             "SN2": SN2 / I_norm,
             "SN3": SN3 / I_norm,
         }
-        if shotnoise_mode == "both":
-            sn_terms["SN3_FFT"] = SN3_fft / I_norm
 
         results.update(
             {
                 "B_sugi": final_bk,
                 "Bk_raw": total_res,
                 "SN_terms": sn_terms,
+                "shotnoise_mode_used": shotnoise_mode if tracer_type in ("aaa", "aab") else None,
                 "Shot_noise": total_shot_noise,
                 "I_norm": I_norm,
                 "k_eff": k_eff,

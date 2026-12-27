@@ -9,6 +9,7 @@ from .param_helper import (
     get_catalog_name,
     get_catalog_parent_name,
     validate_config,
+    validate_shotnoise_mode,
 )
 
 
@@ -163,8 +164,7 @@ def run_task(statistic, correlation_mode, geometry, catalogs, **kwargs):
         shotnoise_mode = kwargs.get("shotnoise_mode", "ana")
         if data_vector_mode not in ["diagonal", "full"]:
             raise ValueError("data_vector_mode must be either 'diagonal' or 'full'")
-        if shotnoise_mode not in ["ana", "fft", "both"]:
-            raise ValueError("shotnoise_mode must be either 'ana', 'fft', or 'both'")
+        validate_shotnoise_mode(shotnoise_mode, angu_config, tracer_type)
         if data_vector_mode == "diagonal":
             kwargs.setdefault("block_size", 1)
         else:

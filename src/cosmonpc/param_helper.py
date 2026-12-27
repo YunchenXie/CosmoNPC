@@ -1,6 +1,7 @@
 """Helpers for validating run configs, catalog inputs, and catalog metadata."""
 
 import os
+import warnings
 import numpy as np
 
 
@@ -100,15 +101,11 @@ def validate_poles(poles):
         )
 
 
-def validate_sugi_poles(angu_config, geometry):
-    """
-    Validate the angu_config input for Sugiyama bispectrum estimator.
-    Raise ValueError if the input is not valid.
-    1. All ell elements must satisfy quantum angular number conditions.
-    2. ell1 >= ell2
-    3. The sum of the three ell elements must be even.
-    """
+def validate_sugi_angular(angu_config):
+    """Selection rules shared by the bispectrum and its SN3 estimators."""
     ell1, ell2, L = angu_config
+    if any(not isinstance(n, (int, np.integer)) or n < 0 for n in (ell1, ell2, L)):
+        raise ValueError("Angular momenta must be nonnegative integers.")
     if ell1 < ell2:
         raise ValueError(
             "In 'angu_config', ell1 must be greater than or equal to ell2."
@@ -121,6 +118,10 @@ def validate_sugi_poles(angu_config, geometry):
         raise ValueError(
             "The values in 'angu_config' do not satisfy the triangle condition."
         )
+
+
+def validate_sugi_poles(angu_config, geometry):
+    validate_sugi_angular(angu_config)
     if geometry not in ["box-like", "survey-like"]:
         raise ValueError("geometry must be either 'box-like' or 'survey-like'.")
 
@@ -153,6 +154,32 @@ def validate_boolean_fields(config):
             )
 
 
+def validate_shotnoise_mode(mode, angular=None, tracer=None):
+    if mode not in ("ana", "fsr", "sugi", "fft"):
+        raise ValueError("shotnoise_mode must be 'ana', 'fsr', 'sugi' or 'fft'")
+    if angular is not None:
+        validate_sugi_angular(angular)
+
+
+def resolve_shotnoise_mode(mode, angular, tracer, *, rank):
+    """Resolve before building the analytical k3 bins, on every MPI rank."""
+    validate_shotnoise_mode(mode, angular, tracer)
+    if mode != "fsr" or tracer not in ("aaa", "aab"):
+        return mode
+
+    from .s3_fsr import FSR_MULTIPOLES
+
+    if tuple(angular) in FSR_MULTIPOLES:
+        return mode
+    if rank == 0:
+        warnings.warn(
+            f"SN3: shotnoise_mode='fsr' does not support {tuple(angular)}; "
+            "falling back to 'ana'.",
+            UserWarning, stacklevel=2,
+        )
+    return "ana"
+
+
 def validate_config(config):
     if config.get("statistic") == "bk_sugi":
         if "shotnoise-mode" in config and "shotnoise_mode" not in config:
@@ -179,8 +206,7 @@ def validate_config(config):
 
     if config.get("statistic") == "bk_sugi":
         shotnoise_mode = config.setdefault("shotnoise_mode", "ana")
-        if shotnoise_mode not in ["ana", "fft", "both"]:
-            raise ValueError("shotnoise_mode must be either 'ana', 'fft', or 'both'")
+        validate_shotnoise_mode(shotnoise_mode, config.get("angu_config"), config.get("tracer_type"))
     else:
         config.pop("shotnoise_mode", None)
 
