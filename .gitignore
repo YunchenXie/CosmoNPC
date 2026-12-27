@@ -176,3 +176,6 @@ cython_debug/
 .DS_Store
 .DS_Store
 /results/
+
+# Optional local FSR response tables
+.cosmonpc_cache/

@@ -1,6 +1,6 @@
-![CosmoNPC](resources/banner.png)
+![cnpc](./resources/cnpc.jpg)
 
-# <img src="resources/logo.png" alt="" width="40" align="absmiddle"> CosmoNPC
+# CosmoNPC
 
 CosmoNPC is a Python/MPI code for mesh-based measurements of large-scale structure statistics in box-like and survey-like geometries.
 
@@ -135,6 +135,48 @@ Bin order matters for $\ell_1\ne\ell_2$. The saved `shotnoise_mode` records
 the request and `shotnoise_mode_used` records the method used for SN3.
 For `aba`, `abb` and `abc`, SN3 is zero and `shotnoise_mode_used` is `None`.
 
+### Reusing FSR weights across mocks
+
+FSR caching is **off by default**. To share the same geometry across mocks
+and jobs, set these options in your `bk_sugi` configuration.
+
+```python
+config.update(
+    shotnoise_mode="fsr",
+    fsr_cache=True,
+    fsr_cache_dir="/path/to/shared/fsr",
+)
+```
+
+| `fsr_cache` | Behavior |
+|---|---|
+| `False` (default) | Compute each response row on demand. No cache reads or writes. |
+| `True` | Look in memory, then on disk. Compute and save missing rows. |
+| `"memory"` | Reuse rows in the same Python process only. |
+| `"disk"` | Reuse files across processes without retaining response tables in RAM. |
+
+With disk caching enabled, `fsr_cache_dir=None` uses `./.cosmonpc_cache/fsr`
+under the current working directory. Jobs launched from different directories
+must specify the same shared path to reuse files. MPI rank counts may differ.
+Full and diagonal measurements share on-disk rows for identical bin pairs.
+
+To populate the disk cache before launching a batch, call
+`from cosmonpc import prewarm_fsr` and then `report = prewarm_fsr(config)` on
+every rank of a dedicated job. Use the same geometry and bins as the measurement,
+a supported multipole (000, 202 or 220), and `fsr_cache=True` or `"disk"`.
+No catalogs are loaded. The report counts global `hits`, `writes` and `uncached`
+rows. A lock timeout affects only the current row. Use a shared filesystem
+with atomic replacement. Without working locks, concurrent jobs may duplicate work.
+The optional `fsr_order` controls Gauss–Legendre quadrature (default 32, integer
+at least 4). Changing it creates a separate cache. Check convergence before
+using a different order in production.
+
+The cache stores only geometry. Source fields are recomputed for each mock.
+Each MPI rank retains up to eight local tables totaling at most 128 MiB of
+arrays. Call `cosmonpc.s3_fsr.clear_fsr_cache()` on every rank to release
+memory. To reclaim disk space, remove the dedicated cache directory after
+all jobs using it have finished.
+
 For the finite-shell integrals and their numerical limits, see the
 [FSR technical note](docs/fsr.md) or [中文版](docs/fsr-zh.md).
 The [validation guide](tests/validation/README.md) describes the MPI regression
@@ -155,7 +197,17 @@ Survey-like catalogs:
 
 Preprocessed catalogs can also be passed directly through `catalogs` as structured NumPy arrays, without writing FITS or HDF5 files. They should contain `Position` and `WEIGHT`; survey catalogs additionally require `WEIGHT_FKP` and `NZ`. In MPI runs, each rank should pass its local rows.
 
+For survey bispectrum auto measurements with `mixed-mesh` normalization,
+randoms are split by original row parity across the ordered FITS file list
+before redshift cuts. In-memory inputs must be contiguous slices of a fixed
+global ordering in MPI rank order. This correction can change previous
+normalizations. Keep file order fixed when comparing measurements.
+
 ## Output
+
+For Box bispectra, `SN_terms["SN3"]` now has the same shape as `B_sugi`
+even when identically zero. Previously some cross-tracer outputs stored a scalar.
+
 
 Results are written to `output_dir` as `.npy` dictionaries.
 

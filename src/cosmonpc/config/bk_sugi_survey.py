@@ -62,6 +62,9 @@ CONFIG = {
     # "compensation": True,
     "data_vector_mode": "diagonal",  # "diagonal" or "full"
     "shotnoise_mode": "ana",  # "ana", "fsr", "sugi" or "fft" for the S3 shot-noise branch
+    "fsr_order": 32,  # Gauss-Legendre order, integer >= 4
+    "fsr_cache": False,  # False, True (both), "memory" or "disk"
+    "fsr_cache_dir": None,  # Default disk location is ./.cosmonpc_cache/fsr
     "block_size": "full",  # 1,"full" or an integer between 1 and k_bins
     # (only for bk_sugi with data_vector_mode="full")
     # normalization_scheme: bk normalization, particle, mesh or mixed-mesh

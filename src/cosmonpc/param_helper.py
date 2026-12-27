@@ -205,6 +205,10 @@ def validate_config(config):
     Cubic_Check(config["boxsize"], "boxsize", (float, int))
 
     if config.get("statistic") == "bk_sugi":
+        from .s3_fsr import validate_order
+        from .s3_fsr_cache import cache_options
+        validate_order(config.get("fsr_order", 32))
+        cache_options(config.get("fsr_cache", False), config.get("fsr_cache_dir"))
         shotnoise_mode = config.setdefault("shotnoise_mode", "ana")
         validate_shotnoise_mode(shotnoise_mode, config.get("angu_config"), config.get("tracer_type"))
     else:

@@ -1,6 +1,10 @@
 """Small mesh checks, runnable with python or mpirun -n 2."""
+from contextlib import contextmanager
 from math import factorial
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import warnings
 
 import numpy as np
@@ -8,6 +12,7 @@ from mpi4py import MPI
 from pmesh.pm import ParticleMesh
 from scipy.special import eval_legendre, lpmv, spherical_jn
 
+from cosmonpc import catalog_processor, s3_fsr, s3_fsr_cache
 from cosmonpc.param_helper import resolve_shotnoise_mode, validate_shotnoise_mode
 from cosmonpc.s3_fsr import calculate_s3_fsr, response_over_radius
 from cosmonpc.s3_sugiyama import contract_sugiyama_pointwise
@@ -59,6 +64,164 @@ class TestSN3(unittest.TestCase):
             a, b = response_over_radius([.25, .5], [1., 1.25], [1.], angular)
             np.testing.assert_allclose([a[0], b[0]], [(weight*kernel).sum(), weight.sum()],
                                        rtol=1e-12, atol=1e-14)
+
+    def test_fsr_memory_cache(self):
+        s3_fsr.clear_fsr_cache()
+        self.addCleanup(s3_fsr.clear_fsr_cache)
+        mesh = self.pm.create(type="complex")
+        edges = np.array([.1, .6, 1.2])
+        for mode in ("full", "diagonal"):
+            for ell in ((0, 0, 0), (2, 0, 2), (2, 2, 0)):
+                def measure(enabled):
+                    return calculate_s3_fsr(mesh, mesh[:], edges, mode, ell, self.comm,
+                                            fsr_cache=enabled)
+
+                mesh[:] = 1.
+                with patch.object(s3_fsr, "response_over_radius", wraps=response_over_radius) as fn:
+                    cold = measure("memory")
+                    builds = fn.call_count
+                    mesh[:] = 3.25
+                    warm = measure("memory")
+                    warm_calls = fn.call_count
+                    direct = measure(False)
+                    calls = fn.call_count
+                    # Independent eviction on rank zero must not alter collectives.
+                    if self.comm.rank == 0:
+                        s3_fsr.clear_fsr_cache()
+                    mixed = measure("memory")
+                expected = len(range(self.comm.rank, cold.size, self.comm.size))
+                self.assertEqual((builds, warm_calls, calls), (expected, expected, 2*expected))
+                np.testing.assert_allclose(warm, 3.25*cold, atol=1e-14)
+                np.testing.assert_allclose(warm, direct, rtol=1e-13, atol=1e-14)
+                np.testing.assert_allclose(mixed, direct, rtol=1e-13, atol=1e-14)
+
+    def test_fsr_cache_geometry_and_budget(self):
+        s3_fsr.clear_fsr_cache()
+        self.addCleanup(s3_fsr.clear_fsr_cache)
+        mesh = self.pm.create(type="complex")
+        mesh[:] = 1.
+        edges = np.array([.1, .6, 1.2])
+        def measure(order):
+            return calculate_s3_fsr(mesh, mesh[:], edges, "full", (0, 0, 0),
+                                    self.comm, order=order, fsr_cache="memory")
+
+        with patch.object(s3_fsr, "response_over_radius", wraps=response_over_radius) as fn:
+            measure(32)
+            edges[1] = .7
+            measure(32)
+            measure(16)
+            measure(16)
+            s3_fsr.clear_fsr_cache()
+            with patch.object(s3_fsr, "_CACHE_BYTES", 1):
+                small = measure(32)
+                measure(32)
+        self.assertEqual(fn.call_count, 5*len(range(self.comm.rank, 4, self.comm.size)))
+        self.assertFalse(s3_fsr._RESPONSE_CACHE)
+        np.testing.assert_allclose(small, 1.)
+
+    @contextmanager
+    def shared_directory(self):
+        # Run on one node or set TMPDIR to a shared filesystem.
+        tmp = TemporaryDirectory() if self.comm.rank == 0 else None
+        path = self.comm.bcast(tmp.name if tmp else None, root=0)
+        try:
+            yield Path(path)
+        finally:
+            self.comm.Barrier()
+            if tmp:
+                tmp.cleanup()
+
+    def test_fsr_collective_inputs(self):
+        mesh = self.pm.create(type="complex")
+        for edges, order in (([0., 1.], 3), ([0., 0.], 32), ([np.nan, 1.], 32),
+                             ([-1., 1.], 32), ([0.], 32)):
+            with self.assertRaises(ValueError):
+                calculate_s3_fsr(mesh, mesh[:], edges, "diagonal", "000", self.comm, order)
+        values = mesh[:] if self.comm.rank else np.empty(0)
+        with self.assertRaisesRegex(ValueError, "local mesh shape"):
+            calculate_s3_fsr(mesh, values, [0., 1.], "diagonal", "000", self.comm)
+
+    def test_fsr_timeout_keeps_other_rows(self):
+        with TemporaryDirectory() as tmp:
+            disk = s3_fsr_cache.DiskRows(Path(tmp), "geometry", 1)
+            def build():
+                return np.ones(1), 1.
+            disk.get(1, build)
+            with patch.object(s3_fsr_cache, "_lock", side_effect=TimeoutError):
+                disk.get(0, build)
+            disk.get(1, lambda: self.fail("lost warm row after timeout"))
+            self.assertEqual(disk.hits, 1)
+            disk.get(2, build)
+            self.assertEqual(disk.writes, 2)
+
+    def test_fsr_prewarm(self):
+        mesh = self.pm.create(type="complex")
+        mesh[:] = 1.
+        with self.shared_directory() as directory:
+            cfg = dict(nmesh=[16]*3, boxsize=[2*np.pi]*3, k_min=.1, k_max=1.2,
+                       k_bins=2, angu_config=[2, 0, 2], data_vector_mode="full",
+                       fsr_cache="disk", fsr_cache_dir=directory, fsr_order=16)
+            cold = s3_fsr.prewarm_fsr(cfg)
+            cfg["data_vector_mode"] = "diagonal"
+            warm = s3_fsr.prewarm_fsr(cfg)
+            args = (mesh, mesh[:], np.linspace(.1, 1.2, 3), "diagonal", "202", self.comm)
+            ref = calculate_s3_fsr(*args, order=16)
+            with patch.object(s3_fsr, "response_over_radius", wraps=response_over_radius) as fn:
+                observed = calculate_s3_fsr(*args, order=16, fsr_cache="disk",
+                                            fsr_cache_dir=directory)
+            self.assertEqual(cold["writes"], 4)
+            self.assertEqual(warm["hits"], 2)
+            self.assertEqual(fn.call_count, 0)
+            np.testing.assert_allclose(observed, ref, rtol=1e-13, atol=1e-14)
+
+    def test_fits_partition(self):
+        import fitsio
+        with self.shared_directory() as directory:
+            files = [str(directory / name) for name in ("a.fits", "b.fits")]
+            if self.comm.rank == 0:
+                for path, ids in zip(files, (range(7), range(7, 18))):
+                    rows = np.zeros(len(ids), dtype=[("ROWID", "i8")])
+                    rows["ROWID"] = list(ids)
+                    fitsio.write(path, rows)
+            self.comm.Barrier()
+            data, odd = catalog_processor.fits_reader(
+                self.comm, files, ["ROWID"], return_odd=True)
+            np.testing.assert_array_equal(odd, data["ROWID"] % 2 == 1)
+
+    def test_fsr_disk_cache(self):
+        s3_fsr.clear_fsr_cache()
+        self.addCleanup(s3_fsr.clear_fsr_cache)
+        mesh = self.pm.create(type="complex")
+        mesh[:] = 1.5
+        edges = np.array([.1, .6, 1.2])
+        with self.shared_directory() as tmp:
+            directory = tmp / "cache"
+
+            def measure(mode="full", **options):
+                return calculate_s3_fsr(mesh, mesh[:], edges, mode, (2, 0, 2),
+                                        self.comm, fsr_cache_dir=directory, **options)
+
+            ref = measure()
+            no_disk = not directory.exists()
+            cold = measure(fsr_cache=True)
+            s3_fsr.clear_fsr_cache()
+            mesh[:] = 3.
+            with patch.object(s3_fsr, "response_over_radius", wraps=response_over_radius) as fn:
+                warm = measure(fsr_cache="disk")
+                hits = fn.call_count
+                files = list(directory.glob("*/*.bin"))
+                self.comm.Barrier()
+                if self.comm.rank == 0:
+                    for path in files:
+                        path.write_bytes(b"truncated")
+                self.comm.Barrier()
+                repaired = measure(fsr_cache="disk")
+            self.assertTrue(no_disk)
+            self.assertEqual(hits, 0)
+            self.assertEqual(len(files), 4)
+            self.assertEqual(fn.call_count, len(range(self.comm.rank, 4, self.comm.size)))
+            for observed in (cold, warm/2, repaired/2):
+                np.testing.assert_allclose(observed, ref, rtol=1e-13, atol=1e-14)
 
     def test_fsr_constant_monopole(self):
         mesh = self.pm.create(type="complex")

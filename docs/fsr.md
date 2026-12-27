@@ -41,8 +41,33 @@ $$
 
 Here $H_\lambda$ is the Wigner $3j$ symbol with a zero bottom row and $N_\lambda=(2\ell_1+1)(2\ell_2+1)(2L+1)$. With Racah-normalized harmonics, $H_\lambda N_\lambda$ is $1,5\sqrt5,5\sqrt5$ for $000,202,220$, respectively.
 
-- The weights depend only on geometry and can in principle be reused across mocks. Currently each call distributes the requested bin pairs across MPI ranks, computes and applies each row immediately, and discards the row. Full mode evaluates all ordered pairs. Always use $000$ in the denominator and check that $D_{ab}>0$.
+- When memory caching is enabled, each process stores its own rows of $\mathcal R_\lambda$ and the corresponding $D_{ab}$ separately. Each dot product is divided by $D_{ab}$ afterwards to preserve the uncached arithmetic. Full mode evaluates all ordered pairs. Always use $000$ in the denominator and check that $D_{ab}>0$.
 - Accumulate $T_L$ once per distinct source in each mock, then apply the matrix. The mode sum already includes the multiplicity and the response includes the inverse radius. Do not multiply by $N_j$ or divide by $s_j$ again.
+
+### Optional geometry cache
+
+Caching is disabled by default. Set `fsr_cache=True` for memory and disk,
+`"memory"` or `"disk"` for a single layer. See the [configuration example](../README.md#reusing-fsr-weights-across-mocks).
+The geometry signature includes the algorithm and format version, mesh shape,
+box lengths, exact bin edges, multipole, quadrature order, global radii and
+mode counts. Bump `_VERSION` in [s3_fsr_cache.py](../src/cosmonpc/s3_fsr_cache.py)
+when changing the response or its normalization.
+
+Memory keys also include the output mode, rank, communicator size and disk
+destination. Each process retains at most eight tables and 128 MiB of arrays,
+evicting least recently used tables first. Oversized tables are streamed.
+Every call reduces fresh counts and source sums in the same MPI order.
+Call `cosmonpc.s3_fsr.clear_fsr_cache()` on each rank to release memory.
+
+Disk rows use the global ordered pair index $iN_{\rm bin}+j$ (zero-based),
+independent of MPI layout. The default root is `./.cosmonpc_cache/fsr`.
+Each geometry directory holds one binary file per requested pair. Each file
+contains a SHA-256 checksum covering the key and payload, followed by the
+response and denominator in little-endian float64. Readers reject incomplete
+or damaged files. Writers use POSIX byte-range locks where available and
+publish by atomic rename. If a lock times out or I/O fails, the rank computes
+locally. Use a filesystem with shared locking and atomic rename for concurrent
+jobs. Stop all users of the directory before deleting it.
 
 ## 3. Common integration domain
 
@@ -157,7 +182,7 @@ For 404 combinations of shell pairs and radii, this rule differed from direct $3
 
 - **Geometry.** Cover $s=0$, a first bin starting at zero, touching and disjoint shells, narrow bins and support boundaries. Check $\int s^2\mathcal R_{000}^{ab}(s)\,ds=1$ and $|\mathcal R_\lambda|\le\mathcal R_{000}/\sqrt5$ for $202,220$. Use the monopole as the error scale near zeros.
 - **Contraction.** Use a constant monopole source to test the denominator. Match the diagonal of the full matrix to a diagonal-only calculation. FSR averages directions continuously, so exact radial integration does not guarantee pointwise agreement with FFT on a Cartesian lattice.
-- **Parallel execution.** Group modes by integer squared radius in a cubic box. Cast weighted sums to float64 before reduction, including on empty ranks. Rebuild local indices after MPI layout changes and compare cached and uncached results if introducing a cache.
+- **Parallel execution.** Group modes by integer squared radius in a cubic box. Cast weighted sums to float64 before reduction, including on empty ranks. Rebuild local indices after MPI layout changes and compare cached and uncached results.
 - **Performance.** Time weight construction, source aggregation and matrix multiplication separately. About 86% of the outer node slots were inactive in the prototype diagonal test. Compact empty pieces before reducing the order. This fraction alone does not predict the speedup.
 
 See [response_over_radius and calculate_s3_fsr](../src/cosmonpc/s3_fsr.py), [SN3 unit tests](../tests/test_s3.py) and the [MPI validation guide](../tests/validation/README.md).

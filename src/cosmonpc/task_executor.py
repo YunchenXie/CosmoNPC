@@ -338,6 +338,7 @@ def run_stats(config):
         config["geometry"],
         config["correlation_mode"],
         config["statistic"],
+        tracer_type=config.get("tracer_type"),
     )
     if comm.rank == 0:
         os.makedirs(config["output_dir"], exist_ok=True)

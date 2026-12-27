@@ -874,7 +874,7 @@ def get_mesh_bk_survey(
                 normalization_scheme=normalization_scheme,
             )
 
-            randoms_a = catalog_reader(
+            randoms_a, mask_odd = catalog_reader(
                 catalogs["randoms_a"],
                 geometry,
                 column_names,
@@ -886,6 +886,7 @@ def get_mesh_bk_survey(
                 boxcenter=boxcenter,
                 catalog_type="randoms",
                 normalization_scheme=normalization_scheme,
+                return_odd=True,
             )
 
             # split the randoms catalog into 2 sub-catalogs by odd-even indexing
@@ -893,9 +894,9 @@ def get_mesh_bk_survey(
                 logging.info(
                     f"Start generating meshes for data and randoms catalogs of tracer_a for mixed-mesh normalization."
                 )
-            mask_odd = np.arange(randoms_a["Position"].shape[0]) % 2 == 1
             randoms_a_odd = randoms_a[mask_odd]
             randoms_a_even = randoms_a[~mask_odd]
+            del mask_odd
 
             # get alphas for randoms_a_odd and randoms_a_even
             if alpha_scheme == "pypower":
@@ -913,21 +914,16 @@ def get_mesh_bk_survey(
             else:
                 raise ValueError("alpha_scheme must be either 'pypower' or 'nbodykit'.")
 
-            weight_sum_data_a = comm.reduce(sub_weight_sum_data_a, op=MPI.SUM, root=0)
-            weight_sum_randoms_a_odd = comm.reduce(
-                sub_weight_sum_randoms_a_odd, op=MPI.SUM, root=0
+            data_weight, odd_weight, even_weight = (
+                comm.allreduce(weight, op=MPI.SUM)
+                for weight in (sub_weight_sum_data_a, sub_weight_sum_randoms_a_odd,
+                               sub_weight_sum_randoms_a_even)
             )
-            weight_sum_randoms_a_even = comm.reduce(
-                sub_weight_sum_randoms_a_even, op=MPI.SUM, root=0
-            )
-            alpha_a_odd = (
-                weight_sum_data_a / weight_sum_randoms_a_odd if rank == 0 else None
-            )
-            alpha_a_even = (
-                weight_sum_data_a / weight_sum_randoms_a_even if rank == 0 else None
-            )
-            alpha_a_odd = comm.bcast(alpha_a_odd, root=0)
-            alpha_a_even = comm.bcast(alpha_a_even, root=0)
+            if (not np.isfinite([data_weight, odd_weight, even_weight]).all()
+                    or odd_weight == 0 or even_weight == 0):
+                raise ValueError("Invalid mixed-mesh weights. Check both random subsets after cuts.")
+            alpha_a_odd = data_weight / odd_weight
+            alpha_a_even = data_weight / even_weight
 
             rfield_randoms_a_odd = pm_painter(
                 randoms_a_odd["Position"],

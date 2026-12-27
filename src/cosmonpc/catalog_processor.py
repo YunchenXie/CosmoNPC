@@ -197,7 +197,15 @@ def ascii_reader(comm, files, column_names):
     return result
 
 
-def fits_reader(comm, files, column_names):
+def _odd_rows(length, offset):
+    """Parity in concatenated input order before redshift cuts."""
+    odd = np.empty(length, dtype=bool)
+    odd[::2] = offset % 2
+    odd[1::2] = (offset + 1) % 2
+    return odd
+
+
+def fits_reader(comm, files, column_names, *, return_odd=False):
     """
     Read FITS files in parallel across all MPI ranks.
 
@@ -215,6 +223,8 @@ def fits_reader(comm, files, column_names):
     dtype = [(col, "f8") for col in column_names]
     result = np.array([], dtype=dtype)
 
+    file_offset = 0
+    odd_parts = []
     for f in [files] if isinstance(files, str) else files:
         # print(f"Rank {rank} processing file: {f}")
         with fitsio.FITS(f) as fits:
@@ -242,8 +252,11 @@ def fits_reader(comm, files, column_names):
             if start < nrows:
                 data = hdu.read(rows=range(start, end), columns=columns_to_read)
 
-                # Concatenate directly
+                if return_odd:
+                    odd_parts.append(_odd_rows(end - start, file_offset + start))
                 result = np.concatenate([result, data]) if len(result) > 0 else data
+
+            file_offset += nrows
 
     # Log the number of rows read by this rank
     local_row_count = len(result)
@@ -252,6 +265,8 @@ def fits_reader(comm, files, column_names):
     if rank == 0:
         logging.info(f"Total rows across all ranks: {total_row_count}")
 
+    if return_odd:
+        return result, np.concatenate(odd_parts) if odd_parts else np.empty(0, dtype=bool)
     return result
 
 
@@ -479,6 +494,7 @@ def catalog_reader(
     boxsize=None,
     redshift_box=None,
     los=None,
+    return_odd=False,
 ):
     """
     Reads the data/randoms catalog and applies necessary preprocessing steps.
@@ -504,6 +520,9 @@ def catalog_reader(
     rank = comm.Get_rank()
     size = comm.Get_size()
 
+    if return_odd and (geometry != "survey-like" or boxcenter is None):
+        raise ValueError("Odd/even splitting requires a survey catalog with a known center")
+
     if is_memory_catalog(catalog):
         if rank == 0:
             logging.info(
@@ -516,6 +535,10 @@ def catalog_reader(
                 "Using in-memory catalog with fields "
                 f"{list(data_cat.dtype.names)} and {len(data_cat)} local rows."
             )
+        if return_odd:
+            # In-memory catalogs must be contiguous slices in rank order.
+            offset = comm.exscan(len(data_cat), op=MPI.SUM)
+            return data_cat, _odd_rows(len(data_cat), 0 if rank == 0 else offset)
         if geometry == "box-like":
             return data_cat
         if boxcenter is None:
@@ -708,12 +731,19 @@ def catalog_reader(
                 "Z" in column_names
             ), "For survey-like geometry with .fits file, column_names must include 'Z' for redshift slice."
 
-            data_arr = fits_reader(comm, catalog, column_names)
+            if return_odd:
+                data_arr, odd = fits_reader(comm, catalog, column_names, return_odd=True)
+            else:
+                data_arr = fits_reader(comm, catalog, column_names)
 
             # slice the data_arr based on z_range
             if z_range is not None:
                 z_min, z_max = z_range
-                data_arr = data_arr[(data_arr["Z"] > z_min) & (data_arr["Z"] < z_max)]
+                selected = (data_arr["Z"] > z_min) & (data_arr["Z"] < z_max)
+                data_arr = data_arr[selected]
+                if return_odd:
+                    odd = odd[selected]
+                del selected
 
             # logging the number of objects after slicing from all ranks
             sub_num_objects = len(data_arr)
@@ -783,6 +813,8 @@ def catalog_reader(
             del data_arr, posi
             gc.collect()
 
+            if return_odd:
+                return data_cat, odd
             if not return_boxcenter:
                 return data_cat
             else:

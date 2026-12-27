@@ -16,7 +16,7 @@ def get_kgrid(cfield):
     for k in kgrid:
         normalized_kgrid.append(k / knorm)
     # we used the property of pmesh
-    if knorm[0, 0, 0] == 0.0:
+    if knorm.size and knorm[0, 0, 0] == 0.0:
         for k in normalized_kgrid:
             k[0, 0, 0] = 0.0
     return normalized_kgrid, knorm

@@ -633,7 +633,7 @@ def calculate_power_spectrum_box(
     # note that even for cross power spectrum, we only need to clear the zero-mode of cfield_a
     # cfield_a[knorm == 0.] = 0.
     # we'd better use a smarter way to handle the zero-mode issue
-    if knorm[0, 0, 0] == 0.0:
+    if knorm.size and knorm[0, 0, 0] == 0.0:
         cfield_a[0, 0, 0] = 0.0 + 0j
         logging.info(f"Rank {rank}: Zero-mode in Fourier space of cfield_a cleared!")
 
@@ -1531,7 +1531,10 @@ def calculate_bk_sugi_box(
                 del source_x
             else:
                 SN3 = N_ells * H_ells * calculate_s3_fsr(
-                    cfield_a, P_field, k_edge, data_vector_mode, (ell_1, ell_2, L), comm
+                    cfield_a, P_field, k_edge, data_vector_mode, (ell_1, ell_2, L), comm,
+                    order=stat_attrs.get("fsr_order", 32),
+                    fsr_cache=stat_attrs.get("fsr_cache", False),
+                    fsr_cache_dir=stat_attrs.get("fsr_cache_dir"),
                 )
         elif shotnoise_mode == "fft":
             if rank == 0:
@@ -1579,7 +1582,9 @@ def calculate_bk_sugi_box(
 
         logging.info(f"Rank {rank}: Final bispectrum calculated.")
 
-        # Store the results
+        # Keep the saved SN3 shape uniform even for tracers with no SN3.
+        if np.ndim(SN3) == 0:
+            SN3 = np.full_like(final_bk, SN3, dtype=np.complex128)
         sn_terms = {
             "SN0": SN0 / I_norm,
             "SN1": SN1 / I_norm,
@@ -2455,7 +2460,10 @@ def calculate_bk_sugi_survey(
         if fsr_mode is not None:
             # M=0 has weight 1/2 above. Restore the common factor after summing.
             return 2 * N_ells * H_ells * calculate_s3_fsr(
-                cfield_N00, accum_field, k_edge, fsr_mode, (ell_1, ell_2, L), comm
+                cfield_N00, accum_field, k_edge, fsr_mode, (ell_1, ell_2, L), comm,
+                order=stat_attrs.get("fsr_order", 32),
+                fsr_cache=stat_attrs.get("fsr_cache", False),
+                fsr_cache_dir=stat_attrs.get("fsr_cache_dir"),
             )
 
         sub_sum = radial_binning(accum_field, k3_bins, k3_edge, knorm)
